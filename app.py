@@ -10,9 +10,13 @@ def send(chat_id, text):
     requests.post(f"{API}/sendMessage", json={"chat_id": chat_id, "text": text, "reply_markup": kb}, timeout=15)
 
 def candles(symbol, interval):
-    r = requests.get("https://api.binance.com/api/v3/klines",
-                     params={"symbol": symbol, "interval": interval, "limit": 100}, timeout=15)
-    r.raise_for_status(); return [float(x[4]) for x in r.json()]
+    last=None
+    for host in ("https://data-api.binance.vision","https://api.binance.com","https://api1.binance.com"):
+        try:
+            r = requests.get(host+"/api/v3/klines", params={"symbol": symbol, "interval": interval, "limit": 100}, timeout=15)
+            r.raise_for_status(); return [float(x[4]) for x in r.json()]
+        except Exception as e: last=e
+    raise last
 
 def ema(p, period):
     k = 2/(period+1); e = p[0]
@@ -64,11 +68,14 @@ def webhook():
     msg = request.get_json(force=True).get("message", {})
     chat = msg.get("chat", {}).get("id"); text = msg.get("text", "")
     if chat:
+      try:
         if text == "/start": send(chat, "👋 أهلا كامل\nاختار دهب أو بيتكوين من الأزرار تحت")
         elif text == "/id": send(chat, f"CHAT_ID: {chat}")
         elif "BTC" in text: send(chat, signal("BTC", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
         elif "GOLD" in text: send(chat, signal("GOLD", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
         else: send(chat, "اختار من الأزرار تحت 👇")
+      except Exception as e:
+        print("ERR", e); send(chat, "⚠️ خطأ مؤقت، جرب بعد دقيقة")
     return "ok"
 
 @app.route("/cron")
