@@ -30,7 +30,7 @@ def signal(kind, interval):
     price, e9, e21, r = p[-1], ema(p, 9), ema(p, 21), rsi(p)
     mom = (p[-1]-p[-6]) / p[-1] * 100
     support, resistance = min(p[-20:]), max(p[-20:])
-    flat = (resistance-support)/price*100 < 0.03
+    flat = (max(p[-6:])-min(p[-6:]))/price*100 < 0.05
     score = (2 if e9 > e21 else -2) + (1 if price > e21 else -1) + (1 if 50 < r < 70 else -1 if 30 < r < 50 else 0) + (1 if mom > 0 else -1)
     if flat or abs(score) < 3: direction = "WAIT ⚪ لا تدخل"
     elif score >= 3: direction = "UP 🟢 BUY"
@@ -46,28 +46,39 @@ def signal(kind, interval):
             f"Support: {support:.{dec}f}\nResistance: {resistance:.{dec}f}\n\n"
             f"🎯 TP: {tp:.{dec}f}\n🛑 SL: {sl:.{dec}f}\n━━━━━━━━━━━━━━\n⚠️ مو ضمان ربح، لا تدخل اذا WAIT")
 
-def main():
-    if TOKEN == "PUT_YOUR_TOKEN_HERE": print("حط التوكن أول شي"); return
-    print("Bot started"); offset = None
-    while True:
+
+from flask import Flask, request
+app = Flask(__name__)
+CHAT_ID = os.environ.get("CHAT_ID","")
+
+@app.route("/")
+def home(): return "Kaml Bot is running"
+
+@app.route("/setwebhook")
+def setwebhook():
+    r = requests.get(f"{API}/setWebhook", params={"url": request.host_url + "webhook"}, timeout=15)
+    return r.text
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
+    msg = request.get_json(force=True).get("message", {})
+    chat = msg.get("chat", {}).get("id"); text = msg.get("text", "")
+    if chat:
+        if text == "/start": send(chat, "👋 أهلا كامل\nاختار دهب أو بيتكوين من الأزرار تحت")
+        elif text == "/id": send(chat, f"CHAT_ID: {chat}")
+        elif "BTC" in text: send(chat, signal("BTC", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
+        elif "GOLD" in text: send(chat, signal("GOLD", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
+        else: send(chat, "اختار من الأزرار تحت 👇")
+    return "ok"
+
+@app.route("/cron")
+def cron():
+    if not CHAT_ID: return "no CHAT_ID"
+    sent = []
+    for kind in ("GOLD", "BTC"):
         try:
-            r = requests.get(f"{API}/getUpdates", params={"timeout": 30, "offset": offset}, timeout=35).json()
-            for u in r.get("result", []):
-                offset = u["update_id"]+1
-                msg = u.get("message", {}); chat = msg.get("chat", {}).get("id"); text = msg.get("text", "")
-                if not chat: continue
-                if text == "/start": send(chat, "👋 أهلا كامل\nاختار دهب أو بيتكوين من الأزرار تحت")
-                elif "BTC" in text: send(chat, signal("BTC", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
-                elif "GOLD" in text: send(chat, signal("GOLD", "15m" if "15m" in text else "5m" if "5m" in text else "1m"))
-                else: send(chat, "اختار من الأزرار تحت 👇")
-        except Exception as e: print(e); time.sleep(3)
-
-if __name__ == "__main__": main()
-
-# --- Server part ---
-try:
-    import gradio as gr
-    threading.Thread(target=main, daemon=True).start()
-    gr.Interface(lambda x: "Bot is running", "text", "text", title="Kaml Bot").launch()
-except ImportError:
-    main()
+            txt = signal(kind, "15m")
+            if "WAIT" not in txt and ("4/5" in txt or "5/5" in txt):
+                send(CHAT_ID, "⏰ إشارة تلقائية\n\n" + txt); sent.append(kind)
+        except Exception as e: print(e)
+    return "sent: " + ",".join(sent)
